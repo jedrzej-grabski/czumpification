@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: czump-postgres
+    environment:
+      POSTGRES_USER: czump
+      POSTGRES_PASSWORD: czump_secret
+      POSTGRES_DB: czump_telemetry
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - czump-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U czump -d czump_telemetry"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: czump-backend
+    environment:
+      DATABASE_URL: postgresql://czump:czump_secret@postgres:5432/czump_telemetry
+      SECRET_KEY: your-secret-key-change-in-production
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - czump-network
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: czump-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - czump-network
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+  # Telemetry collector runs on target machines, not in docker-compose
+  # This is just for testing purposes
+  telemetry-collector-test:
+    build:
+      context: ./telemetry-collector
+      dockerfile: Dockerfile
+    container_name: czump-telemetry-collector
+    environment:
+      BACKEND_URL: http://backend:8000
+      DEVICE_ID: test-device-001
+      COLLECTION_INTERVAL: 60
+    depends_on:
+      - backend
+    networks:
+      - czump-network
+    # In production, collector runs on each monitored machine
+    # and sends data to the backend server
+
+networks:
+  czump-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
